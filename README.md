@@ -8,6 +8,7 @@ Play **PUKEY GODDESS SHOT TRICK** (Steam, Windows only) on an Apple Silicon Mac 
 
 This repository was written so that **an AI assistant can walk a non-programmer through the whole setup**.
 The author is not a programmer and got the game running by chatting with Claude.
+The story of how it went (in Japanese): [note article](https://note.com/nine_shell/n/n7e203a8f7e91)
 If you use Claude, ChatGPT or another assistant that can read GitHub, point it at this repository and ask:
 
 > Read this repository (start with AGENTS.md) and help me set up PUKEY GODDESS SHOT TRICK on my Mac the same way.
