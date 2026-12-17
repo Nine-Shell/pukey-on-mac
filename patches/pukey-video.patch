@@ -1,0 +1,82 @@
+# Wine 11.0 winegstreamer patch for PUKEY GODDESS SHOT TRICK video playback
+#
+# Source: "MacのWhiskyで『PUKEY GODDESS SHOT TRICK』を遊ぶ" by kentoo1 (Zenn, 2026-12-09)
+#         https://zenn.dev/kentoo1/articles/0f1d40277a808f
+# The original author states this patch is under the same license as the Wine source
+# (GNU LGPL 2.1 or later). Full text: COPYING.LIB in this repository.
+# It is an opt-in adaptation of patches 0005/0007 from winevideo (Jfishin/winevideo).
+# Only active when the environment variable PUKEY_SOFTWARE_VIDEO=1 is set.
+# Reproduced unchanged below. Apply to wine-11.0 (commit db11d0fe6a169c457e23d007e20404643d067aa8).
+
+diff --git a/dlls/winegstreamer/video_decoder.c b/dlls/winegstreamer/video_decoder.c
+index a0b738b..dd123e7 100644
+--- a/dlls/winegstreamer/video_decoder.c
++++ b/dlls/winegstreamer/video_decoder.c
+@@ -106,6 +106,7 @@ struct video_decoder
+ 
+     IMFVideoSampleAllocatorEx *allocator;
+     BOOL allocator_initialized;
++    BOOL pukey_software_output;
+     IMFTransform *copier;
+     IMFMediaBuffer *temp_buffer;
+ 
+@@ -841,11 +842,16 @@ static HRESULT WINAPI transform_ProcessMessage(IMFTransform *iface, MFT_MESSAGE_
+     switch (message)
+     {
+     case MFT_MESSAGE_SET_D3D_MANAGER:
++        if (decoder->pukey_software_output && param)
++        {
++            WARN("PUKEY software-video mode: refusing D3D manager.\n");
++            return E_NOTIMPL;
++        }
+         if (FAILED(hr = IMFVideoSampleAllocatorEx_SetDirectXManager(decoder->allocator, (IUnknown *)param)))
+             return hr;
+ 
+         uninit_allocator(decoder);
+-        if (param)
++        if (param || decoder->pukey_software_output)
+             decoder->output_info.dwFlags |= MFT_OUTPUT_STREAM_PROVIDES_SAMPLES;
+         else
+             decoder->output_info.dwFlags &= ~MFT_OUTPUT_STREAM_PROVIDES_SAMPLES;
+@@ -1632,10 +1638,21 @@ static HRESULT video_decoder_create_with_types(const GUID *const *input_types, U
+ {
+     struct video_decoder *decoder;
+     HRESULT hr;
++    char software_output[2];
+ 
+     if (!(decoder = calloc(1, sizeof(*decoder))))
+         return E_OUTOFMEMORY;
+ 
++    /* Opt-in adaptation of winevideo patches 0005/0007 for Wine 11.0.
++     * The Unix call ABI is unchanged. Keep other launches on the stock path. */
++    decoder->pukey_software_output = GetEnvironmentVariableA("PUKEY_SOFTWARE_VIDEO",
++            software_output, sizeof(software_output)) == 1 && software_output[0] == '1';
++    if (decoder->pukey_software_output)
++    {
++        decoder->output_info.dwFlags |= MFT_OUTPUT_STREAM_PROVIDES_SAMPLES;
++        WARN("PUKEY software-video mode enabled: CPU frames with 2D buffers.\n");
++    }
++
+     decoder->IUnknown_inner.lpVtbl = &unknown_vtbl;
+     decoder->IMFTransform_iface.lpVtbl = &transform_vtbl;
+     decoder->refcount = 1;
+@@ -1651,8 +1668,8 @@ static HRESULT video_decoder_create_with_types(const GUID *const *input_types, U
+     if (FAILED(hr = MFCreateAttributes(&decoder->attributes, 16)))
+         goto failed;
+     if (FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_LOW_LATENCY, FALSE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, TRUE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, TRUE))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, !decoder->pukey_software_output))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, !decoder->pukey_software_output))
+             || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes,
+                     &MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER, FALSE)))
+         goto failed;
+@@ -1731,7 +1748,7 @@ HRESULT h264_decoder_create(REFIID riid, void **out)
+     decoder->input_info.dwFlags = MFT_INPUT_STREAM_WHOLE_SAMPLES | MFT_INPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER
+             | MFT_INPUT_STREAM_FIXED_SAMPLE_SIZE;
+     decoder->input_info.cbSize = 0x1000;
+-    decoder->output_info.dwFlags = MFT_OUTPUT_STREAM_WHOLE_SAMPLES | MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER
++    decoder->output_info.dwFlags |= MFT_OUTPUT_STREAM_WHOLE_SAMPLES | MFT_OUTPUT_STREAM_SINGLE_SAMPLE_PER_BUFFER
+             | MFT_OUTPUT_STREAM_FIXED_SAMPLE_SIZE;
+     decoder->output_info.cbSize = 1920 * 1088 * 2;
+ 
